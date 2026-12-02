@@ -58,8 +58,9 @@ export interface LeetifyMatch {
   // proxy Worker's ELO tracker. Undefined for Premier, or for a match played
   // before tracking started (the chip then shows its W/L letter).
   eloChange?: number;
-  // FACEIT only: average damage per round in this match. Leetify's profile
-  // payload has no per-match ADR, so it stays undefined for Premier.
+  // Average damage per round in this match. FACEIT sends it directly; for
+  // Premier it's Leetify's per-match `dpr`, attached from the match list
+  // alongside kills/deaths (see api.ts).
   adr?: number;
 }
 
@@ -78,6 +79,7 @@ export interface LeetifyMatchPlayerStats {
   steam64_id: string;
   total_kills: number;
   total_deaths: number;
+  dpr?: number;
 }
 
 export interface RankTier {
@@ -100,7 +102,7 @@ export interface RankTier {
 
 // The individual stats the widget can show. `showStats` gates the whole block;
 // `stats` picks which of these appear (in this order), capped at STAT_MAX.
-// `aim` is Premier-only (Leetify's aim rating); `adr`/`hs` are FACEIT-only —
+// `aim` is Premier-only (Leetify's aim rating); the rest work on both —
 // which keys are offered depends on the provider (see PROVIDER_STATS).
 export type StatKey = 'kd' | 'avg' | 'aim' | 'winpct' | 'adr' | 'hs';
 
@@ -121,16 +123,15 @@ export const STAT_MAX = 3;
 export type Provider = 'leetify' | 'faceit';
 
 // The stat keys each provider can offer, in the customizer's display order.
-// FACEIT has no aim rating; Premier (Leetify) has no ADR/HS.
+// FACEIT has no aim rating.
 export const PROVIDER_STATS: Record<Provider, StatKey[]> = {
-  leetify: ['kd', 'avg', 'aim', 'winpct', 'hs'],
+  leetify: ['kd', 'avg', 'adr', 'aim', 'winpct', 'hs'],
   faceit: ['kd', 'avg', 'adr', 'winpct', 'hs'],
 };
 
-// The default stat trio per provider. Premier keeps its original K/D·AVG·AIM;
-// FACEIT swaps the (unavailable) aim slot for ADR.
+// The default stat trio per provider: K/D, AVG and ADR on both.
 export const DEFAULT_STATS_BY_PROVIDER: Record<Provider, StatKey[]> = {
-  leetify: ['kd', 'avg', 'aim'],
+  leetify: ['kd', 'avg', 'adr'],
   faceit: ['kd', 'avg', 'adr'],
 };
 
@@ -214,7 +215,7 @@ export const DEFAULT_CONFIG: WidgetConfig = {
   showChange: false,
   showWinLoss: true,
   showStats: true,
-  stats: ['kd', 'avg', 'aim'],
+  stats: ['kd', 'avg', 'adr'],
   showMatchHistory: false,
   historyMode: 'wl',
   matchCount: 10,

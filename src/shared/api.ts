@@ -238,11 +238,12 @@ export async function fetchPremierData(steamId: string): Promise<PremierData> {
   };
 }
 
-// Attaches kills/deaths to each match from the match-list endpoint, which the
-// profile payload doesn't carry. One request returns every recent match with a
-// per-player `stats` array; we index the player's kills/deaths by match id and
-// join them onto the passed matches (mutating them). Best-effort: if the request
-// fails, matches keep undefined kills/deaths and the stats row falls back.
+// Attaches kills/deaths and ADR (Leetify's `dpr`) to each match from the
+// match-list endpoint, which the profile payload doesn't carry. One request
+// returns every recent match with a per-player `stats` array; we index the
+// player's numbers by match id and join them onto the passed matches (mutating
+// them). Best-effort: if the request fails, matches keep undefined kills,
+// deaths and ADR, and the stats row falls back.
 async function enrichWithKills(
   steamId: string,
   matches: LeetifyMatch[],
@@ -253,10 +254,10 @@ async function enrichWithKills(
     if (!res.ok) return;
     const details = (await res.json()) as LeetifyMatchDetails[];
 
-    const byId = new Map<string, { kills: number; deaths: number }>();
+    const byId = new Map<string, { kills: number; deaths: number; adr?: number }>();
     for (const detail of details) {
       const me = detail.stats?.find((p) => p.steam64_id === steamId);
-      if (me) byId.set(detail.id, { kills: me.total_kills, deaths: me.total_deaths });
+      if (me) byId.set(detail.id, { kills: me.total_kills, deaths: me.total_deaths, adr: me.dpr });
     }
 
     for (const m of matches) {
@@ -264,6 +265,7 @@ async function enrichWithKills(
       if (stat) {
         m.kills = stat.kills;
         m.deaths = stat.deaths;
+        m.adr = stat.adr;
       }
     }
   } catch {
