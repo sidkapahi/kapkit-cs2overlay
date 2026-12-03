@@ -149,7 +149,7 @@ async function resolveNickname(rawNickname, env, cors) {
     if (res.status === 404) {
       return json({ error: 'No FACEIT player found for that nickname' }, 404, cors);
     }
-    if (!res.ok) return upstreamError(res.status, 'nickname lookup', cors);
+    if (!res.ok) return upstreamError(res.status, 'nickname lookup', cors, res);
     const player = await res.json();
     const steamId = String(player?.games?.cs2?.game_player_id ?? '');
     if (!/^\d{17}$/.test(steamId)) {
@@ -190,7 +190,7 @@ async function resolveProfile(rawSteam64, history, env, cors) {
     if (res.status === 404) {
       return json({ error: 'No FACEIT player found for that Steam account' }, 404, cors);
     }
-    if (!res.ok) return upstreamError(res.status, 'player lookup', cors);
+    if (!res.ok) return upstreamError(res.status, 'player lookup', cors, res);
     player = await res.json();
   } catch {
     return json({ error: 'Failed to reach the FACEIT API' }, 502, cors);
@@ -526,9 +526,13 @@ function num(v) {
 
 // A failed FACEIT call: says which call, what FACEIT answered and the likely
 // fix, and passes FACEIT's status on so the site can word its message.
-function upstreamError(status, what, cors) {
+// FACEIT sits behind Cloudflare, whose bot check also answers 403; it marks
+// that answer with `cf-mitigated: challenge`, which tells it apart from a bad key.
+function upstreamError(status, what, cors, res) {
   const hint =
-    status === 401 || status === 403
+    res?.headers.get('cf-mitigated') === 'challenge'
+      ? "FACEIT's Cloudflare bot check blocked the Worker (not a key problem)"
+      : status === 401 || status === 403
       ? 'FACEIT rejected our API key; put a new server-side key in the FACEIT_API_KEY secret'
       : status === 429
         ? 'FACEIT rate limit hit'
