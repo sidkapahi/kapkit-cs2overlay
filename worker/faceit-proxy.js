@@ -149,7 +149,7 @@ async function resolveNickname(rawNickname, env, cors) {
     if (res.status === 404) {
       return json({ error: 'No FACEIT player found for that nickname' }, 404, cors);
     }
-    if (!res.ok) return json({ error: `FACEIT API error: ${res.status}` }, 502, cors);
+    if (!res.ok) return upstreamError(res.status, 'nickname lookup', cors);
     const player = await res.json();
     const steamId = String(player?.games?.cs2?.game_player_id ?? '');
     if (!/^\d{17}$/.test(steamId)) {
@@ -190,7 +190,7 @@ async function resolveProfile(rawSteam64, history, env, cors) {
     if (res.status === 404) {
       return json({ error: 'No FACEIT player found for that Steam account' }, 404, cors);
     }
-    if (!res.ok) return json({ error: `FACEIT API error: ${res.status}` }, 502, cors);
+    if (!res.ok) return upstreamError(res.status, 'player lookup', cors);
     player = await res.json();
   } catch {
     return json({ error: 'Failed to reach the FACEIT API' }, 502, cors);
@@ -219,7 +219,9 @@ async function resolveProfile(rawSteam64, history, env, cors) {
   const position = level === 10 ? regionRank : null;
 
   if (recent.failed) {
-    return json({ error: `FACEIT API error: ${recent.failed} (match history)` }, 502, cors);
+    return recent.failed === 'network'
+      ? json({ error: 'Failed to reach the FACEIT API (match history)' }, 502, cors)
+      : upstreamError(recent.failed, 'match history', cors);
   }
 
   // 6. Record this poll's ELO and read back the per-match changes recorded so
@@ -520,6 +522,20 @@ function num(v) {
   if (v == null) return null;
   const n = typeof v === 'number' ? v : Number(String(v).trim());
   return Number.isFinite(n) ? n : null;
+}
+
+// A failed FACEIT call: says which call, what FACEIT answered and the likely
+// fix, and passes FACEIT's status on so the site can word its message.
+function upstreamError(status, what, cors) {
+  const hint =
+    status === 401 || status === 403
+      ? 'FACEIT rejected our API key; put a new server-side key in the FACEIT_API_KEY secret'
+      : status === 429
+        ? 'FACEIT rate limit hit'
+        : status >= 500
+          ? 'FACEIT API is down'
+          : 'unexpected FACEIT answer';
+  return json({ error: `FACEIT API error ${status} on ${what}: ${hint}`, upstreamStatus: status }, 502, cors);
 }
 
 function json(body, status, cors) {

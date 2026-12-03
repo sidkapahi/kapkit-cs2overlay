@@ -32,3 +32,23 @@ export async function fetchWithTimeout(
     clearTimeout(timer);
   }
 }
+
+// What the card says when a stats API answers with an error. Kept short: the
+// overlay shows it on one line. Ends in "(error N)" so classifyFetchError
+// (api.ts) can still file it by status.
+export function httpErrorMessage(source: string, status: number): string {
+  const why =
+    status === 401 || status === 403
+      ? `${source} is refusing our requests`
+      : status === 429
+        ? `Too many requests to ${source}`
+        : status >= 500
+          ? `${source} is down right now`
+          : `${source} gave an unexpected answer`;
+  return `${why} (error ${status})`;
+}
+
+// What the card says when the request never got an answer at all.
+export function unreachableMessage(source: string): string {
+  return `Couldn't connect to ${source}`;
+}
