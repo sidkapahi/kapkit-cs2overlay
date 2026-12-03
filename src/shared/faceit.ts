@@ -1,5 +1,5 @@
 import type { PremierData } from './api';
-import { fetchWithTimeout } from './fetchWithTimeout';
+import { fetchWithTimeout, httpErrorMessage, unreachableMessage } from './fetchWithTimeout';
 import type { LeetifyGame } from './types';
 
 // FACEIT provider client. The static site can't call the FACEIT Data API
@@ -78,6 +78,16 @@ function toGame(m: FaceitMatch): LeetifyGame {
   };
 }
 
+// The proxy answers 502 when FACEIT itself failed and puts FACEIT's own status
+// in `upstreamStatus`; that status says more (403 = our key, 429 = rate limit).
+// Its `error` text is for debugging, so it goes to the console, not the card.
+async function faceitError(res: Response): Promise<string> {
+  const body = (await res.json().catch(() => ({}))) as { error?: unknown; upstreamStatus?: unknown };
+  if (body.error) console.warn('[faceit proxy]', body.error);
+  const status = typeof body.upstreamStatus === 'number' ? body.upstreamStatus : res.status;
+  return httpErrorMessage('FACEIT', status);
+}
+
 // Resolves a FACEIT nickname to the player's Steam64 ID via the Worker, so the
 // Account field can accept a FACEIT nickname / profile link and still key the
 // rest of the app (both providers) off a Steam ID. Throws friendly messages the
@@ -92,10 +102,10 @@ export async function resolveFaceitNickname(nickname: string): Promise<string> {
   try {
     res = await fetchWithTimeout(`${FACEIT_PROXY}?nickname=${encodeURIComponent(nick)}`, { cache: 'no-store' });
   } catch {
-    throw new Error('Failed to reach the FACEIT proxy');
+    throw new Error(unreachableMessage('FACEIT'));
   }
   if (res.status === 404) throw new Error("Couldn't find that FACEIT account");
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
+  if (!res.ok) throw new Error(await faceitError(res));
   const body = (await res.json()) as { steamId?: unknown };
   if (typeof body.steamId === 'string' && /^\d{17}$/.test(body.steamId)) return body.steamId;
   throw new Error("Couldn't resolve that FACEIT account");
@@ -122,7 +132,7 @@ export async function fetchFaceitData(steamId: string, history?: number): Promis
   try {
     res = await fetchWithTimeout(`${FACEIT_PROXY}?${params.toString()}`, { cache: 'no-store' });
   } catch {
-    throw new Error('Failed to reach the FACEIT proxy');
+    throw new Error(unreachableMessage('FACEIT'));
   }
 
   // 404 = no FACEIT account linked to that Steam profile. Surface a friendly
@@ -130,7 +140,7 @@ export async function fetchFaceitData(steamId: string, history?: number): Promis
   if (res.status === 404) {
     throw new Error("That Steam account has no FACEIT profile for CS2");
   }
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
+  if (!res.ok) throw new Error(await faceitError(res));
 
   const p = (await res.json()) as FaceitProfile;
 

@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from './fetchWithTimeout';
+import { fetchWithTimeout, httpErrorMessage, unreachableMessage } from './fetchWithTimeout';
 import type { LeetifyGame, LeetifyMatch, LeetifyMatchDetails, LeetifyProfile } from './types';
 
 // Leetify's real, documented Public API (see https://api-public-docs.cs-prod.leetify.com/).
@@ -97,7 +97,7 @@ export const NO_LEETIFY_PROFILE =
 
 export function classifyFetchError(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e);
-  const api = /API error:\s*(\d+)/i.exec(msg);
+  const api = /(?:API error:|\(error)\s*(\d+)/i.exec(msg);
   if (api) {
     const status = Number(api[1]);
     if (status === 429) return 'api_rate_limited';
@@ -116,7 +116,7 @@ export function classifyFetchError(e: unknown): string {
   // (Firefox), "Load failed" (Safari); our proxy wrappers rethrow it as
   // "Failed to reach the … proxy". These used to fall into `other`, hiding what
   // is in practice the single most common overlay failure.
-  if (/Failed to fetch|NetworkError|Load failed|Failed to reach/i.test(msg)) return 'network_error';
+  if (/Failed to fetch|NetworkError|Load failed|Failed to reach|Couldn't connect/i.test(msg)) return 'network_error';
   return 'other';
 }
 
@@ -150,7 +150,7 @@ async function fetchLeetify(url: string, init: RequestInit): Promise<Response> {
       // 5xx (the proxy's 502, or Leetify's 504) is the same hang seen through
       // the proxy: worth another try. Anything else is a real answer.
       if (res.status < 500 || attempt === LEETIFY_ATTEMPTS - 1) return res;
-      lastError = new Error(`API error: ${res.status}`);
+      lastError = new Error(httpErrorMessage('Leetify', res.status));
     } catch (e) {
       lastError = e;
     }
@@ -168,13 +168,13 @@ export async function fetchPremierData(steamId: string): Promise<PremierData> {
     // request stalled on a dead socket and hit our timeout. Word it after what
     // was actually called so the message points at the real culprit;
     // classifyFetchError maps both phrasings to `network_error`.
-    throw new Error(LEETIFY_PROXY ? 'Failed to reach the Leetify proxy' : 'Failed to fetch');
+    throw new Error(unreachableMessage('Leetify'));
   }
   // Leetify answers 404 for a Steam account it has never seen: the player has
   // never signed in to leetify.com, so it has no Premier data to show. Say so
   // instead of a bare "API error: 404" (analytics still files it as api_404).
   if (res.status === 404) throw new Error(NO_LEETIFY_PROFILE);
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
+  if (!res.ok) throw new Error(httpErrorMessage('Leetify', res.status));
 
   const data: LeetifyProfile = await res.json();
 
@@ -238,11 +238,12 @@ export async function fetchPremierData(steamId: string): Promise<PremierData> {
   };
 }
 
-// Attaches kills/deaths to each match from the match-list endpoint, which the
-// profile payload doesn't carry. One request returns every recent match with a
-// per-player `stats` array; we index the player's kills/deaths by match id and
-// join them onto the passed matches (mutating them). Best-effort: if the request
-// fails, matches keep undefined kills/deaths and the stats row falls back.
+// Attaches kills/deaths and ADR (Leetify's `dpr`) to each match from the
+// match-list endpoint, which the profile payload doesn't carry. One request
+// returns every recent match with a per-player `stats` array; we index the
+// player's numbers by match id and join them onto the passed matches (mutating
+// them). Best-effort: if the request fails, matches keep undefined kills,
+// deaths and ADR, and the stats row falls back.
 async function enrichWithKills(
   steamId: string,
   matches: LeetifyMatch[],
@@ -253,10 +254,10 @@ async function enrichWithKills(
     if (!res.ok) return;
     const details = (await res.json()) as LeetifyMatchDetails[];
 
-    const byId = new Map<string, { kills: number; deaths: number }>();
+    const byId = new Map<string, { kills: number; deaths: number; adr?: number }>();
     for (const detail of details) {
       const me = detail.stats?.find((p) => p.steam64_id === steamId);
-      if (me) byId.set(detail.id, { kills: me.total_kills, deaths: me.total_deaths });
+      if (me) byId.set(detail.id, { kills: me.total_kills, deaths: me.total_deaths, adr: me.dpr });
     }
 
     for (const m of matches) {
@@ -264,6 +265,7 @@ async function enrichWithKills(
       if (stat) {
         m.kills = stat.kills;
         m.deaths = stat.deaths;
+        m.adr = stat.adr;
       }
     }
   } catch {
