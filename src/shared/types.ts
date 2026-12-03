@@ -126,14 +126,14 @@ export type Provider = 'leetify' | 'faceit';
 // FACEIT has no aim rating.
 export const PROVIDER_STATS: Record<Provider, StatKey[]> = {
   leetify: ['kd', 'avg', 'adr', 'aim', 'winpct', 'hs'],
-  faceit: ['kd', 'avg', 'winpct', 'adr', 'hs'],
+  faceit: ['kd', 'avg', 'adr', 'winpct', 'hs'],
 };
 
 // The default stat trio per provider: Premier K/D·ADR·AIM (AIM still shows on
-// private Leetify profiles, which hide per-match stats); FACEIT K/D·WIN %·ADR.
+// private Leetify profiles, which hide per-match stats); FACEIT K/D·ADR·HS %.
 export const DEFAULT_STATS_BY_PROVIDER: Record<Provider, StatKey[]> = {
   leetify: ['kd', 'adr', 'aim'],
-  faceit: ['kd', 'winpct', 'adr'],
+  faceit: ['kd', 'adr', 'hs'],
 };
 
 // Streaming platforms whose live status can drive session-scoped W/L. Each has
