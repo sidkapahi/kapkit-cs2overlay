@@ -129,10 +129,10 @@ export const PROVIDER_STATS: Record<Provider, StatKey[]> = {
   faceit: ['kd', 'avg', 'winpct', 'adr', 'hs'],
 };
 
-// The default stat trio per provider. Premier keeps its original K/D·AVG·AIM;
-// FACEIT shows K/D·WIN %·ADR.
+// The default stat trio per provider: Premier K/D·ADR·AIM (AIM still shows on
+// private Leetify profiles, which hide per-match stats); FACEIT K/D·WIN %·ADR.
 export const DEFAULT_STATS_BY_PROVIDER: Record<Provider, StatKey[]> = {
-  leetify: ['kd', 'avg', 'aim'],
+  leetify: ['kd', 'adr', 'aim'],
   faceit: ['kd', 'winpct', 'adr'],
 };
 
@@ -216,7 +216,7 @@ export const DEFAULT_CONFIG: WidgetConfig = {
   showChange: false,
   showWinLoss: true,
   showStats: true,
-  stats: ['kd', 'avg', 'aim'],
+  stats: ['kd', 'adr', 'aim'],
   showMatchHistory: false,
   historyMode: 'wl',
   matchCount: 10,
