@@ -83,6 +83,29 @@ function layoutRect(el: HTMLElement): DOMRect {
   return new DOMRect(r.left + (r.width - w) / 2, r.top + (r.height - h) / 2, w, h);
 }
 
+// The last card each player got, per provider, shown on a load where the API
+// fails so a reload never puts an error on stream for a passing outage.
+const LAST_CARD_PREFIX = 'cs2overlay:lastcard';
+const FIRST_LOAD_RETRY_MS = 15000;
+
+function saveLastCard(steamId: string, provider: string, data: PremierData): void {
+  try {
+    localStorage.setItem(`${LAST_CARD_PREFIX}:${provider}:${steamId}`, JSON.stringify(data));
+  } catch {
+    // Storage blocked or full: a failed first load just keeps the skeleton.
+  }
+}
+
+function loadLastCard(steamId: string, provider: string): PremierData | null {
+  try {
+    const raw = localStorage.getItem(`${LAST_CARD_PREFIX}:${provider}:${steamId}`);
+    const data = raw ? (JSON.parse(raw) as PremierData) : null;
+    return data && typeof data.name === 'string' && Array.isArray(data.recentGames) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
 async function init() {
   const container = document.getElementById('app')!;
   const params = new URLSearchParams(window.location.search);
@@ -267,6 +290,7 @@ async function init() {
         lastStatsKey = key;
         statsHealthy = true;
         saveSkeletonHint(config.steamId, config.provider, lastData);
+        saveLastCard(config.steamId, config.provider, lastData);
         // The first real card waits (briefly) for its flag and avatar, so they
         // come in with the intro instead of popping in after it.
         if (!lastHtml) await imagesReady(renderWidget(config, lastData));
@@ -294,14 +318,34 @@ async function init() {
       });
     }
     statsHealthy = false;
-    // Keep the last good render if we already have one; only show the error
-    // state on the very first failure.
-    if (!lastData) {
-      container.innerHTML = renderMessage(
-        'Error',
-        lastError instanceof Error ? lastError.message : 'Failed to fetch',
-      );
+    // Keep the last good render if we already have one.
+    if (lastData) return;
+    // First load, and the API is down, rate-limiting us or unreachable (all
+    // passing): show the card this player had last time instead of an error,
+    // so a reload or new-deploy reload during a Leetify/FACEIT hiccup stays
+    // invisible on stream. The next poll brings it up to date.
+    const reason = classifyFetchError(lastError);
+    const passing = reason === 'api_5xx' || reason === 'api_rate_limited' || reason === 'network_error';
+    const saved = passing ? loadLastCard(config.steamId, config.provider) : null;
+    if (saved) {
+      lastData = saved;
+      lastStatsKey = statsKey(saved);
+      await imagesReady(renderWidget(config, saved));
+      render();
+      return;
     }
+    if (passing) {
+      // Nothing saved yet: keep the skeleton up and try again soon rather than
+      // putting an error on stream.
+      setTimeout(() => {
+        if (!lastData) updateStats();
+      }, FIRST_LOAD_RETRY_MS);
+      return;
+    }
+    container.innerHTML = renderMessage(
+      'Error',
+      lastError instanceof Error ? lastError.message : 'Failed to fetch',
+    );
   }
 
   async function updateLive() {

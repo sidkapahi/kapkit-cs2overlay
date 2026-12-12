@@ -238,6 +238,10 @@ export async function fetchPremierData(steamId: string): Promise<PremierData> {
   };
 }
 
+type MatchStats = Map<string, { kills: number; deaths: number; adr?: number }>;
+// Per player: the newest match id the stats were fetched for, and those stats.
+const matchStatsCache = new Map<string, { newest: string; byId: MatchStats }>();
+
 // Attaches kills/deaths and ADR (Leetify's `dpr`) to each match from the
 // match-list endpoint, which the profile payload doesn't carry. One request
 // returns every recent match with a per-player `stats` array; we index the
@@ -249,15 +253,25 @@ async function enrichWithKills(
   matches: LeetifyMatch[],
 ): Promise<void> {
   try {
-    const { url, init } = leetifyRequest('matches', steamId);
-    const res = await fetchLeetify(url, init);
-    if (!res.ok) return;
-    const details = (await res.json()) as LeetifyMatchDetails[];
+    // Same newest match as last time: nothing new to fetch. Halves our calls to
+    // Leetify, which rate-limits our API key across every overlay.
+    const newest = matches[0]?.id;
+    const cached = matchStatsCache.get(steamId);
+    let byId: MatchStats;
+    if (newest && cached?.newest === newest) {
+      byId = cached.byId;
+    } else {
+      const { url, init } = leetifyRequest('matches', steamId);
+      const res = await fetchLeetify(url, init);
+      if (!res.ok) return;
+      const details = (await res.json()) as LeetifyMatchDetails[];
 
-    const byId = new Map<string, { kills: number; deaths: number; adr?: number }>();
-    for (const detail of details) {
-      const me = detail.stats?.find((p) => p.steam64_id === steamId);
-      if (me) byId.set(detail.id, { kills: me.total_kills, deaths: me.total_deaths, adr: me.dpr });
+      byId = new Map();
+      for (const detail of details) {
+        const me = detail.stats?.find((p) => p.steam64_id === steamId);
+        if (me) byId.set(detail.id, { kills: me.total_kills, deaths: me.total_deaths, adr: me.dpr });
+      }
+      if (newest && byId.has(newest)) matchStatsCache.set(steamId, { newest, byId });
     }
 
     for (const m of matches) {
