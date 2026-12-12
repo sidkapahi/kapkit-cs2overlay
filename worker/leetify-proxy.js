@@ -79,6 +79,9 @@ const memoryCopies = new Map(); // key -> { body, savedAt, kvWrittenAt }
 const MEMORY_MAX_ENTRIES = 500;
 const KV_TTL_SECONDS = 24 * 60 * 60;
 const KV_WRITE_EVERY_MS = 30 * 60 * 1000;
+// How long a memory copy counts as current and is served without asking Leetify.
+// Under the 60s overlay poll, so a lone overlay still gets fresh stats each poll.
+const FRESH_MS = 25 * 1000;
 
 function saveCopy(env, ctx, key, body) {
   const now = Date.now();
@@ -129,9 +132,27 @@ export default {
     const wantMatches = url.searchParams.get('matches') !== null;
     const target = `${LEETIFY_BASE}${wantMatches ? '/matches' : ''}?steam64_id=${steam64}`;
 
-    // The API key (if configured) is sent server-side and never reaches the
-    // browser. Leetify's public API works without it — the key only raises rate
-    // limits — so an unset secret is fine.
+    const copyKey = `${wantMatches ? 'matches' : 'profile'}:${steam64}`;
+
+    // A copy fetched in the last FRESH_MS is served as is. Leetify rate-limits
+    // our one API key across every overlay (429s were the overlay's main error
+    // in Dec 2026), and an overlay plus the customizer, or two sources for the
+    // same player, would otherwise each spend a call on the same answer.
+    const fresh = memoryCopies.get(copyKey);
+    if (fresh && Date.now() - fresh.savedAt < FRESH_MS) {
+      return new Response(fresh.body, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'public, max-age=30',
+          ...cors,
+        },
+      });
+    }
+
+    // The API key is sent server-side and never reaches the browser. Leetify
+    // now refuses requests without one (401), so the LEETIFY_KEY secret is
+    // required.
     const headers = {};
     if (env.LEETIFY_KEY) headers._leetify_key = env.LEETIFY_KEY;
 
@@ -151,9 +172,9 @@ export default {
         upstream = undefined;
       }
     }
-    const copyKey = `${wantMatches ? 'matches' : 'profile'}:${steam64}`;
-    if (!upstream || upstream.status >= 500) {
-      // Leetify is down or hanging: answer with the last good copy if we have one.
+    if (!upstream || upstream.status >= 500 || upstream.status === 429) {
+      // Leetify is down, hanging or rate-limiting us: answer with the last good
+      // copy if we have one.
       const copy = await loadCopy(env, copyKey);
       if (copy) {
         return new Response(copy, {
