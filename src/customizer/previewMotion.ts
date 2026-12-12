@@ -47,12 +47,20 @@ interface PartSnapshot {
   text: string;
 }
 
+// Where a part is, for sliding it. The name block is tracked by its rating
+// line: when the name is switched on or off the block changes height, and
+// lining up its top would start the rating a whole line away and jump.
+function partRect(el: HTMLElement): DOMRect {
+  const anchor = el.matches('.identity-text') ? el.querySelector<HTMLElement>('.rating-line') : null;
+  return (anchor ?? el).getBoundingClientRect();
+}
+
 function snapshotParts(root: HTMLElement): Map<string, PartSnapshot> {
   const map = new Map<string, PartSnapshot>();
   root.querySelectorAll<HTMLElement>(PART_SELECTOR).forEach((el) => {
     // Skip the invisible size placeholders (.slot-ghost, see numSlot in render.ts).
     if (el.closest('.slot-ghost')) return;
-    map.set(partKey(el), { rect: el.getBoundingClientRect(), html: el.outerHTML, text: el.textContent ?? '' });
+    map.set(partKey(el), { rect: partRect(el), html: el.outerHTML, text: el.textContent ?? '' });
   });
   return map;
 }
@@ -185,7 +193,7 @@ export function createPreviewAnimator() {
         return;
       }
       if (!el.matches(MOVING_PARTS.join(', '))) return;
-      const now = el.getBoundingClientRect();
+      const now = partRect(el);
       const dx = (before.rect.left - now.left) / scale;
       const dy = (before.rect.top - now.top) / scale;
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
