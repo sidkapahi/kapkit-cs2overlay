@@ -346,6 +346,8 @@ export function renderWidget(config: WidgetConfig, data: PremierData, skeleton =
     // has-avatar controls left-slot spacing; in FACEIT the slot is always the dial.
     (isFaceit || config.showAvatar) ? 'has-avatar' : 'no-avatar',
     isChallenger ? 'is-challenger' : '',
+    // With the name off, the gain stacks under the rating (Sid) to narrow the card.
+    config.showName ? '' : 'no-name',
     skeleton ? 'is-skeleton' : '',
     // 100 is the fully rounded pill preset.
     config.cornerRadius === 100 ? 'radius-full' : '',
