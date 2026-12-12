@@ -47,12 +47,20 @@ interface PartSnapshot {
   text: string;
 }
 
+// Where a part is, for sliding it. The name block is tracked by its rating
+// line: when the name is switched on or off the block changes height, and
+// lining up its top would start the rating a whole line away and jump.
+function partRect(el: HTMLElement): DOMRect {
+  const anchor = el.matches('.identity-text') ? el.querySelector<HTMLElement>('.rating-line') : null;
+  return (anchor ?? el).getBoundingClientRect();
+}
+
 function snapshotParts(root: HTMLElement): Map<string, PartSnapshot> {
   const map = new Map<string, PartSnapshot>();
   root.querySelectorAll<HTMLElement>(PART_SELECTOR).forEach((el) => {
     // Skip the invisible size placeholders (.slot-ghost, see numSlot in render.ts).
     if (el.closest('.slot-ghost')) return;
-    map.set(partKey(el), { rect: el.getBoundingClientRect(), html: el.outerHTML, text: el.textContent ?? '' });
+    map.set(partKey(el), { rect: partRect(el), html: el.outerHTML, text: el.textContent ?? '' });
   });
   return map;
 }
@@ -165,6 +173,9 @@ export function createPreviewAnimator() {
     // that changed (a provider switch: Steam name vs FACEIT nickname)
     // cross-fades with a copy of the old one.
     const seen = new Set<string>();
+    const movingSel = MOVING_PARTS.join(', ');
+    const moves = new Map<HTMLElement, [number, number]>();
+    const slides: [HTMLElement, number, number][] = [];
     widget.querySelectorAll<HTMLElement>(PART_SELECTOR).forEach((el) => {
       if (el.closest('.slot-ghost')) return;
       const key = partKey(el);
@@ -184,16 +195,27 @@ export function createPreviewAnimator() {
         );
         return;
       }
-      if (!el.matches(MOVING_PARTS.join(', '))) return;
-      const now = el.getBoundingClientRect();
-      const dx = (before.rect.left - now.left) / scale;
-      const dy = (before.rect.top - now.top) / scale;
+      const now = partRect(el);
+      let dx = (before.rect.left - now.left) / scale;
+      let dy = (before.rect.top - now.top) / scale;
+      moves.set(el, [dx, dy]);
+      // A part inside a sliding one (the gain moving under the rating when the
+      // name is switched off) slides only the rest of the way.
+      if (!el.matches(movingSel)) {
+        const [px, py] = moves.get(el.parentElement?.closest<HTMLElement>(movingSel) as HTMLElement) ?? [0, 0];
+        dx -= px;
+        dy -= py;
+      }
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+      slides.push([el, dx, dy]);
+    });
+    // Started only once every part is measured, so no slide skews a later read.
+    slides.forEach(([el, dx, dy]) =>
       el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], {
         duration: RESIZE_MS,
         easing: EASE,
-      });
-    });
+      }),
+    );
 
     // Parts that are gone fade out where they were.
     oldParts.forEach((part, key) => {

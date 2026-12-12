@@ -62,6 +62,10 @@ body {
   align-items: center;
   gap: 12px;
 }
+.no-name .rating-line {
+  flex-direction: column;
+  align-items: flex-start;
+}
 /* A number's fixed-size slot (numSlot in render.ts): invisible ghosts of the
    widest values share the real number's grid cell, so the slot is as wide as
    the widest of them and the number is left-aligned inside it. */
