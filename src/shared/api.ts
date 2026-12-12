@@ -32,10 +32,7 @@ function leetifyRequest(
   const id = encodeURIComponent(steamId);
   if (LEETIFY_PROXY) {
     const sep = LEETIFY_PROXY.includes('?') ? '&' : '?';
-    // Overlays say so, letting the proxy keep Leetify's rate limit free for
-    // people setting one up on the site (see worker/leetify-proxy.js).
-    const overlay = typeof location !== 'undefined' && location.pathname.startsWith('/widget');
-    const suffix = (kind === 'matches' ? '&matches=1' : '') + (overlay ? '&from=overlay' : '');
+    const suffix = kind === 'matches' ? '&matches=1' : '';
     // `cache: no-store` so a stale/cached proxy error can't keep masking a fixed
     // Worker (the same reasoning as the vanity/avatar proxies).
     return { url: `${LEETIFY_PROXY}${sep}steam64_id=${id}${suffix}`, init: { cache: 'no-store' } };

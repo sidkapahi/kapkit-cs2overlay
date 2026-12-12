@@ -83,18 +83,6 @@ const KV_WRITE_EVERY_MS = 30 * 60 * 1000;
 // Under the 60s overlay poll, so a lone overlay still gets fresh stats each poll.
 const FRESH_MS = 25 * 1000;
 
-// Until when overlay requests skip Leetify after it answered 429.
-// shortcut: per Worker instance, so other instances learn of the limit on their
-// own 429; a shared pause would need KV or a Durable Object.
-let overlayPauseUntil = 0;
-const DEFAULT_PAUSE_MS = 30 * 1000;
-const MAX_PAUSE_MS = 2 * 60 * 1000;
-
-function retryAfterMs(res) {
-  const secs = Number(res.headers.get('Retry-After'));
-  return secs > 0 ? Math.min(secs * 1000, MAX_PAUSE_MS) : DEFAULT_PAUSE_MS;
-}
-
 function saveCopy(env, ctx, key, body) {
   const now = Date.now();
   const prev = memoryCopies.get(key);
@@ -172,21 +160,13 @@ export default {
     // request answers in about a second. Give each try a short deadline and
     // try twice, so a hang costs a few seconds instead of half a minute (and
     // stays under the widget's own 7s per-attempt deadline).
-    // While Leetify is rate-limiting us, overlays don't call it: they get their
-    // last good copy (or the 429), so the calls Leetify still allows go to
-    // people setting up an overlay on the site, who have no copy to fall back on.
-    const fromOverlay = url.searchParams.get('from') === 'overlay';
     let upstream;
-    if (fromOverlay && Date.now() < overlayPauseUntil) {
-      upstream = new Response('Too many requests', { status: 429 });
-    }
-    for (let attempt = 0; !upstream && attempt < UPSTREAM_ATTEMPTS; attempt++) {
+    for (let attempt = 0; attempt < UPSTREAM_ATTEMPTS; attempt++) {
       try {
         upstream = await fetch(target, {
           headers,
           signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         });
-        if (upstream.status === 429) overlayPauseUntil = Date.now() + retryAfterMs(upstream);
         if (upstream.status < 500) break;
       } catch {
         upstream = undefined;
